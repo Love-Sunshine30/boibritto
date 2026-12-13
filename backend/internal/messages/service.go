@@ -24,9 +24,9 @@ type userLookup interface {
 type messageStore interface {
 	CreateThread(ctx context.Context, requestID, bookID int, bookTitle string,
 		ownerID int, ownerUID, ownerName string, requesterID int, requesterUID, requesterName string) error
-	IsParticipant(ctx context.Context, requestID int, firebaseUID string) (bool, error)
-	GetThreadForParticipant(ctx context.Context, requstID int, firebaseUid string) (threadDoc, error)
-	SendMessage(ctx context.Context, requestID, senderID int, body string) error
+	GetThreadForParticipant(ctx context.Context, requestID int, firebaseUID string) (threadDoc, error)
+	SendMessage(ctx context.Context, requestID, senderID, recipientID int, body string) error
+	MarkRead(ctx context.Context, requestID, userID int) error
 	ListThreadsForUser(ctx context.Context, firebaseUID string) ([]threadDoc, error)
 }
 
@@ -67,22 +67,19 @@ func (s *Service) SendMessage(ctx context.Context, requestID, senderID int, send
 		return MessageResponse{}, fmt.Errorf("%w: message too long", apperror.ErrValidation)
 	}
 
-	isParticipant, err := s.store.IsParticipant(ctx, requestID, senderFirebaseUID)
+	thread, err := s.store.GetThreadForParticipant(ctx, requestID, senderFirebaseUID)
 	if err != nil {
 		return MessageResponse{}, fmt.Errorf("checking participation: %w", err)
 	}
-	if !isParticipant {
-		return MessageResponse{}, fmt.Errorf("%w: you're not a participant in this thread", apperror.ErrForbidden)
+	recipientID := otherParticipant(thread.ParticipantIDs, senderID)
+	if recipientID == 0 {
+		return MessageResponse{}, fmt.Errorf("thread %d has no other participant", requestID)
 	}
 
-	if err := s.store.SendMessage(ctx, requestID, senderID, body); err != nil {
+	if err := s.store.SendMessage(ctx, requestID, senderID, recipientID, body); err != nil {
 		return MessageResponse{}, fmt.Errorf("sending message: %w", err)
 	}
 
-	threadDoc, err := s.store.GetThreadForParticipant(ctx, requestID, senderFirebaseUID)
-
-	// get other participent ID
-	recipientID := otherParticipant(threadDoc.ParticipantIDs, senderID)
 	go s.notifyOtherParticipant(context.Background(), requestID, recipientID, senderName, body)
 
 	return MessageResponse{SenderID: senderID, Body: body}, nil
@@ -105,19 +102,31 @@ func (s *Service) notifyOtherParticipant(ctx context.Context, requestID int, rec
 	_ = s.notifier.NotifyNewMessage(ctx, recipientID, senderName, body, requestID)
 }
 
-func (s *Service) ListThreads(ctx context.Context, firebaseUID string) ([]ThreadSummary, error) {
+func (s *Service) ListThreads(ctx context.Context, firebaseUID string, callerID int) ([]ThreadSummary, error) {
 	threads, err := s.store.ListThreadsForUser(ctx, firebaseUID)
 	if err != nil {
 		return nil, fmt.Errorf("listing threads: %w", err)
 	}
-	// Response mapping omitted for brevity — pick the "other" participant's
-	// name from ParticipantNames based on which UID isn't the caller.
+
 	summaries := make([]ThreadSummary, 0, len(threads))
 	for _, t := range threads {
+		otherID := otherParticipant(t.ParticipantIDs, callerID)
 		summaries = append(summaries, ThreadSummary{
-			RequestID: t.RequestID, BookTitle: t.BookTitle,
-			LastMessagePreview: t.LastMessagePreview, LastMessageAt: t.LastMessageAt,
+			RequestID:          t.RequestID,
+			BookTitle:          t.BookTitle,
+			OtherParticipantID: otherID,
+			OtherParticipant:   t.ParticipantNames[userKey(otherID)],
+			LastMessagePreview: t.LastMessagePreview,
+			LastMessageAt:      t.LastMessageAt,
+			UnreadCount:        t.UnreadCounts[userKey(callerID)],
 		})
 	}
 	return summaries, nil
+}
+
+func (s *Service) MarkRead(ctx context.Context, requestID, userID int, firebaseUID string) error {
+	if _, err := s.store.GetThreadForParticipant(ctx, requestID, firebaseUID); err != nil {
+		return fmt.Errorf("checking participation: %w", err)
+	}
+	return s.store.MarkRead(ctx, requestID, userID)
 }

@@ -32,6 +32,7 @@ type threadDoc struct {
 	LastMessagePreview string            `firestore:"lastMessagePreview"`
 	LastMessageAt      time.Time         `firestore:"lastMessageAt"`
 	CreatedAt          time.Time         `firestore:"createdAt"`
+	UnreadCounts       map[string]int    `firestore:"unreadCounts"` // keyed by internal user ID as string
 }
 
 type messageDoc struct {
@@ -57,6 +58,7 @@ func (s *Store) CreateThread(ctx context.Context, requestID, bookID int, bookTit
 			fmt.Sprintf("%d", ownerID):     ownerName,
 			fmt.Sprintf("%d", requesterID): requesterName,
 		},
+		UnreadCounts:  map[string]int{userKey(ownerID): 0, userKey(requesterID): 0},
 		CreatedAt:     time.Now(),
 		LastMessageAt: time.Now(),
 	})
@@ -81,22 +83,6 @@ func (s *Store) getThreadDoc(ctx context.Context, requestID int) (threadDoc, err
 	return t, nil
 }
 
-// IsParticipant checks membership by Firebase UID — the same check
-// Firestore security rules apply client-side, kept consistent here for the
-// REST API path.
-func (s *Store) IsParticipant(ctx context.Context, requestID int, firebaseUID string) (bool, error) {
-	t, err := s.getThreadDoc(ctx, requestID)
-	if err != nil {
-		return false, err
-	}
-
-	if slices.Contains(t.ParticipantUIDs, firebaseUID) {
-		return true, nil
-	}
-
-	return false, nil
-}
-
 func (s *Store) GetThreadForParticipant(ctx context.Context, requestID int, firebaseUID string) (threadDoc, error) {
 	t, err := s.getThreadDoc(ctx, requestID)
 	if err != nil {
@@ -108,22 +94,25 @@ func (s *Store) GetThreadForParticipant(ctx context.Context, requestID int, fire
 	return t, nil
 }
 
-func (s *Store) SendMessage(ctx context.Context, requestID, senderID int, body string) error {
+func (s *Store) SendMessage(ctx context.Context, requestID, senderID, recipientID int, body string) error {
 	threadRef := s.client.Collection("threads").Doc(threadDocID(requestID))
+	msgRef := threadRef.Collection("messages").NewDoc()
+	now := time.Now()
 
-	_, _, err := threadRef.Collection("messages").Add(ctx, messageDoc{
-		SenderID: senderID, Body: body, CreatedAt: time.Now(),
-	})
+	_, err := s.client.Batch().
+		Create(msgRef, messageDoc{SenderID: senderID, Body: body, CreatedAt: now}).
+		Update(threadRef, []firestore.Update{
+			{Path: "lastMessagePreview", Value: body},
+			{Path: "lastMessageAt", Value: now},
+			{FieldPath: firestore.FieldPath{"unreadCounts", userKey(recipientID)}, Value: firestore.Increment(1)},
+			{FieldPath: firestore.FieldPath{"unreadCounts", userKey(senderID)}, Value: 0},
+		}).
+		Commit(ctx)
 	if err != nil {
-		return fmt.Errorf("adding message: %w", err)
-	}
-
-	_, err = threadRef.Set(ctx, map[string]any{
-		"lastMessagePreview": body,
-		"lastMessageAt":      time.Now(),
-	}, firestore.MergeAll)
-	if err != nil {
-		return fmt.Errorf("updating thread preview: %w", err)
+		if status.Code(err) == codes.NotFound {
+			return apperror.ErrNotFound
+		}
+		return fmt.Errorf("sending message: %w", err)
 	}
 	return nil
 }
@@ -152,3 +141,18 @@ func (s *Store) ListThreadsForUser(ctx context.Context, firebaseUID string) ([]t
 	}
 	return threads, nil
 }
+
+func (s *Store) MarkRead(ctx context.Context, requestID, userID int) error {
+	_, err := s.client.Collection("threads").Doc(threadDocID(requestID)).Update(ctx, []firestore.Update{
+		{FieldPath: firestore.FieldPath{"unreadCounts", userKey(userID)}, Value: 0},
+	})
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return apperror.ErrNotFound
+		}
+		return fmt.Errorf("marking thread read: %w", err)
+	}
+	return nil
+}
+
+func userKey(userID int) string { return fmt.Sprintf("%d", userID) }

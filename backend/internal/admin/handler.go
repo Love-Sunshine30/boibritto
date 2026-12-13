@@ -15,7 +15,7 @@ import (
 
 func Mount(r chi.Router, a *app.App) {
 	bookStore := books.NewStore(a.DB)
-	svc := NewService(bookStore)
+	svc := NewService(bookStore, NewStore(a.DB))
 	h := &handler{svc: svc}
 
 	// RequireAdmin scopes this whole sub-router — every route mounted
@@ -24,7 +24,9 @@ func Mount(r chi.Router, a *app.App) {
 	r.Route("/admin", func(admin chi.Router) {
 		admin.Use(auth.RequireAdmin(a.Logger.Logger))
 		admin.Patch("/books/{id}/cover", h.setCover)
+		admin.Get("/books/search", h.bookSearch)
 	})
+
 }
 
 type handler struct{ svc *Service }
@@ -47,4 +49,21 @@ func (h *handler) setCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apihttp.RespondJSON(w, http.StatusOK, updated)
+}
+
+func (h *handler) bookSearch(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query().Get("q")
+
+	results, err := h.svc.SearchBooks(r.Context(), query)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"data": results,
+	})
 }

@@ -11,6 +11,7 @@ import (
 type Config struct {
 	Env                    string // "dev" | "prod"
 	Port                   string
+	ListenHost             string
 	DatabaseURL            string
 	FirebaseProjectID      string
 	FirebaseServiceAccount string
@@ -40,6 +41,7 @@ func Load() (*Config, error) {
 		Port:               getEnv("PORT", "8080"),
 		TrustedProxyCIDRs:  splitCSV(getEnv("TRUSTED_PROXY_CIDRS", "")),
 		CORSAllowedOrigins: splitCSV(getEnv("CORS_ALLOWED_ORIGINS", "")),
+		ListenHost:         getEnv("LISTEN_HOST", "127.0.0.1"),
 	}
 
 	var missing []string

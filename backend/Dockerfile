@@ -1,27 +1,30 @@
-# Stage 1: Build
-FROM golang:1.26-alpine AS builder
+# syntax=docker/dockerfile:1
 
+# Stage 1: build
+FROM golang:1.26-alpine AS builder
 WORKDIR /build
 
 COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -o boibritto .
+# Migrations are embedded in the binary (go:embed), so nothing else is needed at runtime.
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/boibritto-api ./cmd/api
 
-# Stage 2: Run
+# Stage 2: run
 FROM alpine:3.20
-
-RUN apk add --no-cache ca-certificates tzdata
+# ca-certificates: TLS to Firebase/FCM. tzdata: correct timestamps.
+RUN apk add --no-cache ca-certificates tzdata \
+ && addgroup -S app && adduser -S -G app app
 
 WORKDIR /app
+COPY --from=builder /out/boibritto-api .
+COPY web/admin ./web/admin
 
-COPY --from=builder /build/boibritto .
-COPY --from=builder /build/templates ./templates
-COPY --from=builder /build/static ./static
-COPY --from=builder /build/sw.js ./sw.js
-COPY --from=builder /build/manifest.json ./manifest.json
+USER app
+EXPOSE 8080
 
-EXPOSE 15000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD wget -qO- "http://127.0.0.1:${PORT:-8080}/healthz" >/dev/null || exit 1
 
-ENTRYPOINT ["./boibritto"]
+ENTRYPOINT ["./boibritto-api"]

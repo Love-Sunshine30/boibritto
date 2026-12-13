@@ -45,23 +45,27 @@ func (s *FCMSender) Send(ctx context.Context, userID int, payload Payload) error
 		return nil
 	}
 
+	const androidChannelID = "boibritto_default"
 	for _, token := range tokens {
 		msg := &messaging.Message{
-			Token: token,
-			Notification: &messaging.Notification{
-				Title: payload.Title,
-				Body:  payload.Body,
+			Token:        token,
+			Notification: &messaging.Notification{Title: payload.Title, Body: payload.Body},
+			Data:         payload.Data,
+			Android: &messaging.AndroidConfig{
+				Priority:     "high",
+				Notification: &messaging.AndroidNotification{ChannelID: androidChannelID},
 			},
-			Data: payload.Data,
 		}
-
 		if _, err := s.client.Send(ctx, msg); err != nil {
-			// Log and continue — one bad/expired token shouldn't fail
-			// delivery to this user's other devices. A token that's been
-			// uninstalled/invalidated will keep failing every time, so
-			// this is also where you'd eventually add auto-cleanup
-			// (delete a token after N consecutive failures) — not built
-			// yet, worth a follow-up once this is live for a while.
+			if messaging.IsUnregistered(err) {
+				// Permanently dead (app uninstalled / token expired): stop paying for it.
+				if delErr := s.store.Unsubscribe(ctx, token); delErr != nil {
+					s.logger.Error("failed to remove dead fcm token", "error", delErr, "user_id", userID)
+				} else {
+					s.logger.Info("removed unregistered fcm token", "user_id", userID, "token_suffix", lastN(token, 8))
+				}
+				continue
+			}
 			s.logger.Error("fcm send failed", "error", err, "user_id", userID, "token_suffix", lastN(token, 8))
 		}
 	}
