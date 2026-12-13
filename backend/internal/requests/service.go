@@ -59,7 +59,19 @@ func (s *Service) CreateRequest(ctx context.Context, bookID, requesterID, bookOw
 	if !complete {
 		return BorrowRequestResponse{}, fmt.Errorf("%w: complete your profile before requesting a book", apperror.ErrForbidden)
 	}
-	// ...rest unchanged until the insert succeeds...
+	if requesterID == bookOwnerID {
+		return BorrowRequestResponse{}, fmt.Errorf("%w: you can't request your own book", apperror.ErrValidation)
+	}
+	if len(message) > 500 {
+		return BorrowRequestResponse{}, fmt.Errorf("%w: message is too long", apperror.ErrValidation)
+	}
+	pending, err := s.store.HasPendingRequest(ctx, bookID, requesterID)
+	if err != nil {
+		return BorrowRequestResponse{}, fmt.Errorf("checking pending request: %w", err)
+	}
+	if pending {
+		return BorrowRequestResponse{}, fmt.Errorf("%w: you already have a pending request for this book", apperror.ErrConflict)
+	}
 	r, err := s.store.InsertRequest(ctx, bookID, requesterID, message)
 	if err != nil {
 		return BorrowRequestResponse{}, fmt.Errorf("creating request: %w", err)
