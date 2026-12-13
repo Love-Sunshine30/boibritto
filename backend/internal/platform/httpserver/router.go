@@ -3,6 +3,7 @@ package httpserver
 import (
 	"context"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -48,6 +49,12 @@ func NewRouter(app *app.App) chi.Router {
 
 	// --- Public routes ---
 	r.Get("/healthz", healthzHandler(app))
+	admin.MountPublic(r, app)
+
+	// serve admin page
+	// Serve the admin web page.
+	adminDir := filepath.Join("web", "admin")
+	r.Handle("/admin/*", http.StripPrefix("/admin/", http.FileServer(http.Dir(adminDir))))
 
 	// initializing FCM push notification
 	pushStore := push.NewStore(app.DB)

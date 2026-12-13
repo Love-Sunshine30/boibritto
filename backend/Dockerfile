@@ -19,6 +19,7 @@ RUN apk add --no-cache ca-certificates tzdata \
 
 WORKDIR /app
 COPY --from=builder /out/boibritto-api .
+COPY web/admin ./web/admin
 
 USER app
 EXPOSE 8080

@@ -1,0 +1,443 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boibritto Admin · Book Covers</title>
+
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f8f5;
+      --card: #ffffff;
+      --text: #16201a;
+      --muted: #5b6b61;
+      --line: #d5dfd8;
+      --accent: #006a4e;
+      --accent-text: #ffffff;
+      --error: #b3261e;
+      --ok: #1b6e3c;
+      --info: #35564a;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101512;
+        --card: #18201b;
+        --text: #e6ece8;
+        --muted: #9aa9a0;
+        --line: #2b3730;
+        --accent: #4cc9a0;
+        --accent-text: #00281d;
+        --error: #ff8a80;
+        --ok: #7bd99c;
+        --info: #a9c7bb;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+
+    main {
+      max-width: 620px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+
+    h1 {
+      font-size: 23px;
+      margin: 0 0 2px;
+    }
+
+    h2 {
+      font-size: 16px;
+      margin: 0 0 12px;
+    }
+
+    .sub {
+      margin: 0 0 20px;
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+
+    label > input,
+    label > .row {
+      margin-top: 4px;
+    }
+
+    input {
+      width: 100%;
+      padding: 10px;
+      font: inherit;
+      color: inherit;
+      background: transparent;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+
+    input:focus {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .row input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    button {
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 9px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+
+    button.secondary {
+      background: transparent;
+      color: var(--accent);
+    }
+
+    button:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+
+    .muted {
+      color: var(--muted);
+    }
+
+    .status {
+      margin: 12px 0 0;
+      font-size: 14px;
+    }
+
+    .status.error {
+      color: var(--error);
+    }
+
+    .status.ok {
+      color: var(--ok);
+    }
+
+    .status.info {
+      color: var(--info);
+    }
+
+    .who {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .results {
+      display: grid;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .result-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px;
+      text-align: left;
+      color: var(--text);
+      background: transparent;
+      border: 1px solid var(--line);
+    }
+
+    .result-item:hover {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 7%, transparent);
+    }
+
+    .result-item img {
+      width: 42px;
+      height: 58px;
+      object-fit: cover;
+      border-radius: 5px;
+      background: var(--line);
+      flex-shrink: 0;
+    }
+
+    .result-info {
+      min-width: 0;
+    }
+
+    .result-title {
+      display: block;
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+
+    .result-meta {
+      display: block;
+      font-size: 13px;
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    .book {
+      display: flex;
+      gap: 12px;
+      padding: 12px;
+      margin: 0 0 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+
+    .book img {
+      width: 56px;
+      height: 76px;
+      object-fit: cover;
+      border-radius: 6px;
+      background: var(--line);
+    }
+
+    .book .title {
+      font-weight: 700;
+    }
+
+    .book .meta,
+    .book .url {
+      font-size: 13px;
+      color: var(--muted);
+      word-break: break-all;
+    }
+
+    .preview {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 0 0 14px;
+      min-height: 60px;
+    }
+
+    .preview img {
+      width: 56px;
+      height: 76px;
+      object-fit: cover;
+      border-radius: 6px;
+      background: var(--line);
+    }
+
+    details summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    details label {
+      margin: 12px 0 0;
+    }
+
+    fieldset {
+      border: 0;
+      padding: 0;
+      margin: 0;
+    }
+
+    @media (max-width: 420px) {
+      .row {
+        flex-direction: column;
+      }
+
+      .row button {
+        width: 100%;
+      }
+
+      .who {
+        align-items: flex-start;
+      }
+    }
+  </style>
+</head>
+
+<body>
+<main>
+  <h1>Boibritto Admin</h1>
+  <p class="sub">Search books and update their cover images.</p>
+
+  <!-- Authentication -->
+  <section class="card">
+    <div id="signedOut">
+      <h2>Sign in</h2>
+
+      <form id="signInForm">
+        <label>
+          Email
+          <input
+            id="email"
+            type="email"
+            autocomplete="username"
+            required
+          >
+        </label>
+
+        <label>
+          Password
+          <input
+            id="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          >
+        </label>
+
+        <button type="submit" id="signInBtn">
+          Sign in
+        </button>
+      </form>
+    </div>
+
+    <div id="signedIn" class="who" hidden>
+      <span>
+        Signed in as <strong id="who"></strong>
+      </span>
+
+      <button
+        type="button"
+        id="signOutBtn"
+        class="secondary"
+      >
+        Sign out
+      </button>
+    </div>
+
+    <p id="authStatus" class="status" hidden></p>
+  </section>
+
+  <!-- Book search -->
+  <section class="card">
+    <h2>Find a book</h2>
+
+    <fieldset id="searchFields" disabled>
+      <label>
+        Search by title or author
+
+        <div class="row">
+          <input
+            id="searchQuery"
+            type="search"
+            placeholder="e.g. Clean Code"
+            autocomplete="off"
+          >
+
+          <button
+            type="button"
+            id="searchBtn"
+          >
+            Search
+          </button>
+        </div>
+      </label>
+
+      <div id="searchResults" class="results"></div>
+
+      <p id="searchStatus" class="status" hidden></p>
+    </fieldset>
+  </section>
+
+  <!-- Update cover -->
+  <section class="card">
+    <h2>Update book cover</h2>
+
+    <form id="coverForm" novalidate>
+      <fieldset id="coverFields" disabled>
+
+        <div id="bookPanel" class="book" hidden>
+          <img id="currentCover" alt="Current book cover">
+
+          <div>
+            <div class="title" id="bookTitle"></div>
+            <div class="meta" id="bookMeta"></div>
+            <div class="url" id="currentCoverUrl"></div>
+          </div>
+        </div>
+
+        <p id="selectionHint" class="muted">
+          Search for a book and select it before updating its cover.
+        </p>
+
+        <label>
+          New cover URL
+          <input
+            id="coverUrl"
+            type="url"
+            placeholder="https://example.com/cover.jpg"
+            autocomplete="off"
+            spellcheck="false"
+          >
+        </label>
+
+        <div class="preview">
+          <img id="preview" alt="New cover preview" hidden>
+          <span id="previewNote" class="muted">
+            Paste a URL to preview it.
+          </span>
+        </div>
+
+        <button type="submit" id="setBtn" disabled>
+          Set cover
+        </button>
+      </fieldset>
+
+      <p id="coverStatus" class="status" hidden></p>
+    </form>
+  </section>
+
+  <!-- API settings -->
+  <details class="card">
+    <summary>API settings</summary>
+
+    <label>
+      API base URL
+      <input
+        id="apiBase"
+        type="url"
+        spellcheck="false"
+      >
+    </label>
+  </details>
+</main>
+
+<script type="module" src="./admin.js"></script>
+</body>
+</html>
+
