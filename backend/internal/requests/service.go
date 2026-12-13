@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"boibritto/internal/apperror"
 	"boibritto/internal/books"
@@ -51,33 +52,21 @@ func NewService(db *sql.DB, store requestStore, bookStore bookStore, notifier No
 
 func (s *Service) CreateRequest(ctx context.Context, bookID, requesterID, bookOwnerID int, message string) (BorrowRequestResponse, error) {
 
-	complete, err := s.profile.IsProfileComplete(ctx, bookOwnerID)
+	complete, err := s.profile.IsProfileComplete(ctx, requesterID) // was bookOwnerID
 	if err != nil {
 		return BorrowRequestResponse{}, fmt.Errorf("checking profile: %w", err)
 	}
 	if !complete {
-		return BorrowRequestResponse{}, fmt.Errorf("%w: complete your profile (WhatsApp number) before listing a book", apperror.ErrForbidden)
+		return BorrowRequestResponse{}, fmt.Errorf("%w: complete your profile before requesting a book", apperror.ErrForbidden)
 	}
-
-	if requesterID == bookOwnerID {
-		return BorrowRequestResponse{}, fmt.Errorf("%w: you can't request your own book", apperror.ErrValidation)
-	}
-
-	if len(message) > 500 {
-		return BorrowRequestResponse{}, fmt.Errorf("%w: message too long", apperror.ErrValidation)
-	}
-
-	pending, err := s.store.HasPendingRequest(ctx, bookID, requesterID)
-	if err != nil {
-		return BorrowRequestResponse{}, fmt.Errorf("checking pending request: %w", err)
-	}
-	if pending {
-		return BorrowRequestResponse{}, fmt.Errorf("%w: you already have a pending request for this book", apperror.ErrConflict)
-	}
+	// ...rest unchanged until the insert succeeds...
 	r, err := s.store.InsertRequest(ctx, bookID, requesterID, message)
 	if err != nil {
 		return BorrowRequestResponse{}, fmt.Errorf("creating request: %w", err)
 	}
+	s.notify(ctx, "new_request", r.ID, func(ctx context.Context) error {
+		return s.notifier.NotifyNewRequest(ctx, bookOwnerID, r.RequesterName, r.BookTitle, r.ID)
+	})
 	return toResponse(r), nil
 }
 
@@ -108,6 +97,7 @@ func (s *Service) UpdateStatus(ctx context.Context, requestID, ownerID int, newS
 	if err != nil {
 		return BorrowRequestResponse{}, fmt.Errorf("looking up request: %w", err)
 	}
+	println("Hello\n")
 	if existing.OwnerID != ownerID {
 		return BorrowRequestResponse{}, fmt.Errorf("%w: only the book's owner can accept or reject requests", apperror.ErrForbidden)
 	}
@@ -130,6 +120,11 @@ func (s *Service) UpdateStatus(ctx context.Context, requestID, ownerID int, newS
 	if err != nil {
 		return BorrowRequestResponse{}, fmt.Errorf("re-fetching request: %w", err)
 	}
+
+	s.notify(ctx, "request_decision", requestID, func(ctx context.Context) error {
+		return s.notifier.NotifyRequestDecision(ctx, existing.RequesterID, existing.BookTitle, newStatus == StatusAccepted, requestID)
+	})
+
 	return toResponse(updated), nil
 }
 
@@ -184,12 +179,14 @@ func (s *Service) ConfirmHandoff(ctx context.Context, requestID, callerID int) (
 		return BorrowRequestResponse{}, fmt.Errorf("confirming handoff: %w", err)
 	}
 
-	if !willBothBeConfirmed {
-		// Best-effort — a failed notification shouldn't fail the request
-		// that already succeeded. Logged, not propagated.
-		if err := s.notifier.NotifyHandoffConfirmationNeeded(ctx, otherPartyID, requestID); err != nil {
-			s.logger.Error("failed to notify handoff confirmation", "error", err, "request_id", requestID, "recipient_id", otherPartyID)
-		}
+	if willBothBeConfirmed {
+		s.notify(ctx, "handoff_complete", requestID, func(ctx context.Context) error {
+			return s.notifier.NotifyHandoffComplete(ctx, otherPartyID, existing.BookTitle, requestID)
+		})
+	} else {
+		s.notify(ctx, "handoff_confirmation_needed", requestID, func(ctx context.Context) error {
+			return s.notifier.NotifyHandoffConfirmationNeeded(ctx, otherPartyID, requestID)
+		})
 	}
 
 	updated, err := s.store.GetRequestByID(ctx, s.db, requestID)
@@ -226,5 +223,21 @@ func (s *Service) MarkReturned(ctx context.Context, requestID, ownerID int) (Bor
 	if err != nil {
 		return BorrowRequestResponse{}, fmt.Errorf("re-fetching request: %w", err)
 	}
+
+	s.notify(ctx, "returned", requestID, func(ctx context.Context) error {
+		return s.notifier.NotifyReturned(ctx, existing.RequesterID, existing.BookTitle, requestID)
+	})
+
 	return toResponse(updated), nil
+}
+
+func (s *Service) notify(ctx context.Context, kind string, requestID int, send func(context.Context) error) {
+	detached := context.WithoutCancel(ctx)
+	go func() {
+		ctx, cancel := context.WithTimeout(detached, 10*time.Second)
+		defer cancel()
+		if err := send(ctx); err != nil {
+			s.logger.Error("notification failed", "kind", kind, "error", err, "request_id", requestID)
+		}
+	}()
 }

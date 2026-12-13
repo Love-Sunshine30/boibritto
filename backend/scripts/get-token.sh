@@ -8,8 +8,8 @@ if [ -f .env.dev ]; then
   set +a
 fi
 
-EMAIL="${1:-hasan@email.com}"
-PASSWORD="${2:-password}"
+EMAIL="${1:-hasan@gmail.com}"
+PASSWORD="${2:-123456}"
 WEB_API_KEY="${FIREBASE_WEB_API_KEY:?FIREBASE_WEB_API_KEY not set in .env.dev}"
 
 curl -s -X POST \

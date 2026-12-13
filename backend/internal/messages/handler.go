@@ -21,6 +21,7 @@ func Mount(r chi.Router, a *app.App, notifier Notifier) {
 
 	r.Get("/threads", h.list)
 	r.Post("/threads/{id}/messages", h.send)
+	r.Post("/threads/{id}/read", h.markRead)
 }
 
 type handler struct{ svc *Service }
@@ -31,7 +32,7 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		apihttp.RespondError(w, r, apihttp.ErrInternal("user missing from context"))
 		return
 	}
-	threads, err := h.svc.ListThreads(r.Context(), user.FirebaseUID)
+	threads, err := h.svc.ListThreads(r.Context(), user.FirebaseUID, user.ID)
 	if err != nil {
 		apihttp.RespondError(w, r, err)
 		return
@@ -62,4 +63,22 @@ func (h *handler) send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apihttp.RespondJSON(w, http.StatusCreated, resp)
+}
+
+func (h *handler) markRead(w http.ResponseWriter, r *http.Request) {
+	user, ok := auth.UserFromContext(r.Context())
+	if !ok {
+		apihttp.RespondError(w, r, apihttp.ErrInternal("user missing from context"))
+		return
+	}
+	requestID, err := strconv.Atoi(chi.URLParam(r, "id"))
+	if err != nil {
+		apihttp.RespondError(w, r, apihttp.ErrValidation("invalid request id"))
+		return
+	}
+	if err := h.svc.MarkRead(r.Context(), requestID, user.ID, user.FirebaseUID); err != nil {
+		apihttp.RespondError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

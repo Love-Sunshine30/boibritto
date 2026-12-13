@@ -174,7 +174,7 @@ func (s *Service) assembleBooksAndActivity(ctx context.Context, userID int) ([]B
 		items = append(items, ActivityItem{
 			Type:        "request_accepted",
 			Timestamp:   e.Timestamp,
-			Description: fmt.Sprintf("Your request for \"%s\" was accepted", e.BookTitle),
+			Description: fmt.Sprintf("Request for \"%s\" was accepted", e.BookTitle),
 		})
 	}
 

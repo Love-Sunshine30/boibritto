@@ -3,12 +3,7 @@ package domain
 import (
 	"database/sql"
 	"time"
-
-	"github.com/alexedwards/scs/v2"
 )
-
-// sessiong manages
-var sessionManager *scs.SessionManager
 
 type App struct {
 	db *sql.DB

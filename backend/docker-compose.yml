@@ -1,28 +1,46 @@
+name: boibritto          # pins container and volume names, so they don't depend on the folder name
+
+x-logging: &default-logging
+  driver: json-file      # journald doesn't exist on macOS
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   postgres:
     image: postgres:18-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: boibritto_user
-      POSTGRES_PASSWORD: ofmiceandmen
-      POSTGRES_DB: boibritto
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env.prod}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env.prod}
     ports:
-      - "5073:5432"
+      - "127.0.0.1:5073:5432"   # loopback only: psql from this Mac, never the LAN
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U boibritto_user -d boibritto"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
-    networks:
-      - internal
-    logging:
-      driver: journald
-      options: 
-        tag: "boibritto-postgres"
+    networks: [internal]
+    logging: *default-logging
 
-
+  api:
+    build: .
+    image: boibritto-api:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env.prod
+    environment:
+      LISTEN_HOST: 0.0.0.0      # must be 0.0.0.0 inside a container
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+    ports:
+      - "127.0.0.1:8080:8080"   # only cloudflared on this Mac can reach it
+    networks: [internal]
+    logging: *default-logging
 
 networks:
   internal:
