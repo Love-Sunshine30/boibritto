@@ -114,16 +114,14 @@ func (s *Store) listWhere(ctx context.Context, whereClause string, arg int) ([]B
 }
 
 func (s *Store) UpdateStatus(ctx context.Context, q postgres.Querier, id int, status Status) error {
-	var query string
-	var args []any
-	if status == StatusAccepted {
+	query := `UPDATE borrow_requests SET status = $1, updated_at = now() WHERE id = $2`
+	switch status {
+	case StatusAccepted:
 		query = `UPDATE borrow_requests SET status = $1, updated_at = now(), accepted_at = now() WHERE id = $2`
-		args = []any{status, id}
-	} else {
-		query = `UPDATE borrow_requests SET status = $1, updated_at = now() WHERE id = $2`
-		args = []any{status, id}
+	case StatusActive:
+		query = `UPDATE borrow_requests SET status = $1, updated_at = now(), active_at = now() WHERE id = $2`
 	}
-	return s.execUpdate(ctx, q, query, args...)
+	return s.execUpdate(ctx, q, query, status, id)
 }
 
 // ActivityEvent is a minimal shape for feed composition — deliberately not

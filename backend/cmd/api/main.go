@@ -15,6 +15,8 @@ import (
 	"boibritto/internal/platform/httpserver"
 	"boibritto/internal/platform/logging"
 	"boibritto/internal/platform/postgres"
+	"boibritto/internal/push"
+	"boibritto/internal/requests"
 )
 
 func main() {
@@ -42,6 +44,17 @@ func main() {
 		Messaging: fbClients.Messaging,
 		Firestore: fbClients.Firestore,
 	})
+
+	// Background job: remind borrowers to return books after ReturnReminderAfter.
+	// It stops when ctx is cancelled on shutdown.
+	reminderPushStore := push.NewStore(db)
+	reminderSender := push.NewFCMSender(fbClients.Messaging, reminderPushStore, logger.Logger)
+	reminders := requests.NewReminderWorker(
+		requests.NewStore(db),
+		push.NewRequestNotifier(reminderSender),
+		logger.Logger,
+	)
+	go reminders.Run(ctx)
 
 	// Chi router
 	router := httpserver.NewRouter(app)
