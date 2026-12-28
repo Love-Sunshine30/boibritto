@@ -72,3 +72,12 @@ func (n *RequestNotifier) NotifyReturned(ctx context.Context, borrowerID int, bo
 		Data:  requestData("request_update", requestID, "returned"),
 	})
 }
+
+// NotifyReturnReminder nudges a borrower who has had a book for a while.
+func (n *RequestNotifier) NotifyReturnReminder(ctx context.Context, borrowerID int, bookTitle string, daysOut, requestID int) error {
+	return n.sender.Send(ctx, borrowerID, Payload{
+		Title: "Time to return your book?",
+		Body:  fmt.Sprintf("You've had \"%s\" for %d days. Arrange to return it to the owner.", bookTitle, daysOut),
+		Data:  requestData("request_update", requestID, "active"),
+	})
+}

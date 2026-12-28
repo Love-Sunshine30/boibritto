@@ -8,6 +8,7 @@ type Notifier interface {
 	NotifyHandoffConfirmationNeeded(ctx context.Context, recipientUserID, requestID int) error
 	NotifyHandoffComplete(ctx context.Context, recipientUserID int, bookTitle string, requestID int) error
 	NotifyReturned(ctx context.Context, borrowerID int, bookTitle string, requestID int) error
+	NotifyReturnReminder(ctx context.Context, borrowerID int, bookTitle string, daysOut, requestID int) error
 }
 
 type NoopNotifier struct{}
@@ -17,3 +18,4 @@ func (NoopNotifier) NotifyRequestDecision(context.Context, int, string, bool, in
 func (NoopNotifier) NotifyHandoffConfirmationNeeded(context.Context, int, int) error     { return nil }
 func (NoopNotifier) NotifyHandoffComplete(context.Context, int, string, int) error       { return nil }
 func (NoopNotifier) NotifyReturned(context.Context, int, string, int) error              { return nil }
+func (NoopNotifier) NotifyReturnReminder(context.Context, int, string, int, int) error   { return nil }

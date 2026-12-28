@@ -26,7 +26,7 @@ func (s *Store) GetStats(ctx context.Context) (PublicStatsResponse, error) {
 			(
 				SELECT COUNT(*)
 				FROM borrow_requests
-				WHERE status = 'accepted'
+				WHERE status IN ('active', 'returned')
 			) AS accepted_requests
 	`
 
