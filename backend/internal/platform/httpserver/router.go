@@ -68,6 +68,7 @@ func NewRouter(app *app.App) chi.Router {
 	profileChecker := profile.NewStore(app.DB)
 
 	messageNotifier := push.NewMessageNotifier(pushSender)
+	forumNotifier := push.NewForumNotifier(pushSender)
 	requestThreadCreator := messages.NewService(messages.NewStore(app.Firebase.Firestore), profile.NewStore(app.DB), messageNotifier)
 
 	// --- Authenticated routes ---
@@ -90,7 +91,7 @@ func NewRouter(app *app.App) chi.Router {
 		messages.Mount(api, app, messageNotifier)
 
 		// registeres forum handlers
-		forum.Mount(api, app)
+		forum.Mount(api, app, forumNotifier)
 
 		// registers admin handlers
 		admin.Mount(api, app)

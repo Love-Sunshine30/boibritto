@@ -43,10 +43,21 @@ func (h *handler) list(w http.ResponseWriter, r *http.Request) {
 		cursor = &t
 	}
 
+	availableOnly := false
+	if v := r.URL.Query().Get("available"); v != "" {
+		parsed, err := strconv.ParseBool(v)
+		if err != nil {
+			apihttp.RespondError(w, r, apihttp.ErrValidation("available must be true or false"))
+			return
+		}
+		availableOnly = parsed
+	}
+
 	filter := ListBooksFilter{
-		Cursor: cursor,
-		Query:  r.URL.Query().Get("q"),
-		Genre:  r.URL.Query().Get("genre"),
+		Cursor:        cursor,
+		Query:         r.URL.Query().Get("q"),
+		Genre:         r.URL.Query().Get("genre"),
+		AvailableOnly: availableOnly,
 	}
 
 	books, err := h.svc.ListBooks(r.Context(), filter)

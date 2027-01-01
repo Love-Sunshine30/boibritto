@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 )
 
 type Store struct {
@@ -17,29 +18,49 @@ func NewStore(db *sql.DB) *Store {
 	}
 }
 
-func (s *Store) GetStats(ctx context.Context) (PublicStatsResponse, error) {
-	const query = `
-		SELECT
-			(SELECT COUNT(*) FROM users) AS total_users,
-			(SELECT COUNT(*) FROM books) AS total_books,
-			(SELECT COUNT(*) FROM borrow_requests) AS total_requests,
-			(
-				SELECT COUNT(*)
-				FROM borrow_requests
-				WHERE status IN ('active', 'returned')
-			) AS accepted_requests
-	`
+func (s *Store) GetStats(ctx context.Context, since *time.Time) (PublicStatsResponse, error) {
+	var query string
+	var args []any
+
+	if since == nil {
+		// All-time statistics
+		query = `
+			SELECT
+				(SELECT COUNT(*) FROM users) AS total_users,
+				(SELECT COUNT(*) FROM books) AS total_books,
+				(SELECT COUNT(*) FROM borrow_requests) AS total_requests,
+				(
+					SELECT COUNT(*)
+					FROM borrow_requests
+					WHERE status IN ('active', 'returned')
+				) AS accepted_requests
+		`
+	} else {
+		query = `
+			SELECT
+				(SELECT COUNT(*) FROM users WHERE created_at >= $1) AS total_users,
+				(SELECT COUNT(*) FROM books WHERE created_at >= $1) AS total_books,
+				(SELECT COUNT(*) FROM borrow_requests WHERE accepted_at >= $1) AS total_requests,
+				(
+					SELECT COUNT(*)
+					FROM borrow_requests
+					WHERE status IN ('active', 'returned')
+					AND created_at >= $1
+				) AS accepted_requests
+		`
+		args = append(args, *since)
+	}
 
 	var stats PublicStatsResponse
 
-	err := s.db.QueryRowContext(ctx, query).Scan(
+	err := s.db.QueryRowContext(ctx, query, args...).Scan(
 		&stats.TotalUsers,
 		&stats.TotalBooks,
 		&stats.TotalRequests,
 		&stats.AcceptedRequests,
 	)
 	if err != nil {
-		return PublicStatsResponse{}, fmt.Errorf("getting admin stats: %w", err)
+		return PublicStatsResponse{}, fmt.Errorf("getting public stats: %w", err)
 	}
 
 	return stats, nil

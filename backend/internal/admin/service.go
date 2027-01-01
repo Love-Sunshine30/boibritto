@@ -22,7 +22,7 @@ type bookCoverSetter interface {
 }
 
 type statsReader interface {
-	GetStats(ctx context.Context) (PublicStatsResponse, error)
+	GetStats(ctx context.Context, since *time.Time) (PublicStatsResponse, error)
 }
 
 type adminStore interface {
@@ -30,19 +30,25 @@ type adminStore interface {
 	bookSearcher
 }
 
+type cachedStats struct {
+	stats     PublicStatsResponse
+	fetchedAt time.Time
+}
+
 type Service struct {
 	books bookCoverSetter
 	store adminStore
 
-	publicMu      sync.Mutex
-	publicStats   PublicStatsResponse
-	publicFetched time.Time
+	publicMu    sync.Mutex
+	publicCache map[string]cachedStats
+	publicStats PublicStatsResponse
 }
 
 func NewService(books bookCoverSetter, store adminStore) *Service {
 	return &Service{
-		books: books,
-		store: store,
+		books:       books,
+		store:       store,
+		publicCache: make(map[string]cachedStats),
 	}
 }
 
@@ -61,36 +67,46 @@ func (s *Service) SetBookCover(ctx context.Context, bookID int, coverURL string)
 // GetPublicStats returns the landing-page numbers, cached for publicStatsTTL.
 // The lock is held across the refresh, so a burst of visitors triggers one
 // query rather than many.
-func (s *Service) GetPublicStats(ctx context.Context) (PublicStatsResponse, error) {
+func (s *Service) GetPublicStats(ctx context.Context, period string) (PublicStatsResponse, error) {
+
+	since, err := parsePeriod(period)
+	if err != nil {
+		return PublicStatsResponse{}, err
+	}
+
+	// Cache separately for each period.
+	cacheKey := period
+
 	s.publicMu.Lock()
 	defer s.publicMu.Unlock()
 
-	if !s.publicFetched.IsZero() && time.Since(s.publicFetched) < publicStatsTTL {
-		return s.publicStats, nil
+	if cached, ok := s.publicCache[cacheKey]; ok {
+		if time.Since(cached.fetchedAt) < publicStatsTTL {
+			return cached.stats, nil
+		}
 	}
 
-	// Detach from the caller's context: one visitor closing their tab
-	// shouldn't fail the refresh for everyone waiting on the lock.
-	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	refreshCtx, cancel := context.WithTimeout(
+		context.WithoutCancel(ctx),
+		3*time.Second,
+	)
 	defer cancel()
 
-	full, err := s.store.GetStats(refreshCtx)
+	full, err := s.store.GetStats(refreshCtx, since)
 
 	if err != nil {
-		if !s.publicFetched.IsZero() {
-			return s.publicStats, nil // serve the last good numbers rather than failing a public page
+		if cached, ok := s.publicCache[cacheKey]; ok {
+			return cached.stats, nil
 		}
 		return PublicStatsResponse{}, err
 	}
 
-	s.publicStats = PublicStatsResponse{
-		TotalUsers:       full.TotalUsers,
-		TotalBooks:       full.TotalBooks,
-		TotalRequests:    full.TotalRequests,
-		AcceptedRequests: full.AcceptedRequests,
+	s.publicCache[cacheKey] = cachedStats{
+		stats:     full,
+		fetchedAt: time.Now(),
 	}
-	s.publicFetched = time.Now()
-	return s.publicStats, nil
+
+	return full, nil
 }
 
 func (s *Service) SearchBooks(ctx context.Context, query string) ([]BookSearchResult, error) {
@@ -101,4 +117,30 @@ func (s *Service) SearchBooks(ctx context.Context, query string) ([]BookSearchRe
 	}
 
 	return s.store.SearchBooks(ctx, query)
+}
+
+func parsePeriod(period string) (*time.Time, error) {
+	if period == "" {
+		return nil, nil
+	}
+
+	var duration time.Duration
+
+	switch period {
+	case "24h":
+		duration = 24 * time.Hour
+	case "7d":
+		duration = 7 * 24 * time.Hour
+	case "30d":
+		duration = 30 * 24 * time.Hour
+	case "90d":
+		duration = 90 * 24 * time.Hour
+	case "1y":
+		duration = 365 * 24 * time.Hour
+	default:
+		return nil, fmt.Errorf("invalid period: %s", period)
+	}
+
+	since := time.Now().Add(-duration)
+	return &since, nil
 }

@@ -9,6 +9,8 @@ type Post struct {
 	UserName  string    `json:"user_name"`
 	Body      string    `json:"body"`
 	Edited    bool      `json:"edited"`
+	LikeCount int       `json:"like_count"`
+	LikedByMe bool      `json:"liked_by_me"`
 	CreatedAt time.Time `json:"created_at"`
 }
 

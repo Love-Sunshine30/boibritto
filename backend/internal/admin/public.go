@@ -17,11 +17,14 @@ func MountPublic(r chi.Router, a *app.App) {
 	svc := NewService(books.NewStore(a.DB), NewStore(a.DB))
 
 	r.Get("/public/stats", func(w http.ResponseWriter, r *http.Request) {
-		resp, err := svc.GetPublicStats(r.Context())
+		period := r.URL.Query().Get("period")
+
+		resp, err := svc.GetPublicStats(r.Context(), period)
 		if err != nil {
-			apihttp.RespondError(w, r, err)
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+
 		w.Header().Set("Cache-Control", "public, max-age=60")
 		apihttp.RespondJSON(w, http.StatusOK, resp)
 	})

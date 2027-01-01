@@ -36,9 +36,10 @@ func NewStore(db postgres.Querier) *Store {
 const pageSize = 20
 
 type ListBooksFilter struct {
-	Cursor *time.Time
-	Query  string // matches against title OR author, case-insensitive, partial match
-	Genre  string // exact match, case-insensitive
+	Cursor        *time.Time
+	Query         string // matches against title OR author, case-insensitive, partial match
+	Genre         string // exact match, case-insensitive
+	AvailableOnly bool   // true = only books that can be borrowed right now
 }
 
 func (s *Store) ListBooks(ctx context.Context, filter ListBooksFilter) ([]Book, error) {
@@ -50,8 +51,9 @@ func (s *Store) ListBooks(ctx context.Context, filter ListBooksFilter) ([]Book, 
 		WHERE ($1::timestamptz IS NULL OR b.created_at < $1)
 		  AND ($2::text IS NULL OR b.title ILIKE '%' || $2 || '%' OR b.author ILIKE '%' || $2 || '%')
 		  AND ($3::text IS NULL OR b.genre ILIKE $3)
+		  AND (NOT $4::boolean OR b.available)
 		ORDER BY b.created_at DESC
-		LIMIT $4
+		LIMIT $5
 	`
 
 	var queryArg, genreArg *string
@@ -62,7 +64,7 @@ func (s *Store) ListBooks(ctx context.Context, filter ListBooksFilter) ([]Book, 
 		genreArg = &filter.Genre
 	}
 
-	rows, err := s.db.QueryContext(ctx, query, filter.Cursor, queryArg, genreArg, pageSize)
+	rows, err := s.db.QueryContext(ctx, query, filter.Cursor, queryArg, genreArg, filter.AvailableOnly, pageSize)
 	if err != nil {
 		return nil, fmt.Errorf("querying books: %w", err)
 	}
